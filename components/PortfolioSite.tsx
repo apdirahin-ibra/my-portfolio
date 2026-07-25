@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { DEFAULT_CONTENT } from '../data/defaultContent';
 import type { PortfolioContent, Project } from '../types';
+import { track } from '../posthog';
 
 type Theme = 'dark' | 'light';
 
@@ -116,6 +117,7 @@ function ProjectModal({ project, onClose }: { project: Project; onClose: () => v
     backgroundElements.forEach((element) => element.setAttribute('inert', ''));
     document.body.classList.add('modal-open');
     window.addEventListener('keydown', handleKey);
+    track('project_opened', { id: project.id, title: project.title, category: project.category });
     return () => {
       window.cancelAnimationFrame(focusFrame);
       backgroundElements.forEach((element) => element.removeAttribute('inert'));
@@ -157,8 +159,8 @@ function ProjectModal({ project, onClose }: { project: Project; onClose: () => v
           <p>{project.description}</p>
           <div className="pf-tags">{project.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
           <div className="pf-modal-actions">
-            {project.demoUrl && <a className="pf-button pf-button-accent" href={project.demoUrl} target="_blank" rel="noreferrer">View live project <ArrowUpRight /></a>}
-            {project.githubUrl && <a className="pf-text-link" href={project.githubUrl} target="_blank" rel="noreferrer">Source code <Github /></a>}
+            {project.demoUrl && <a className="pf-button pf-button-accent" href={project.demoUrl} target="_blank" rel="noreferrer" onClick={() => track('project_link_clicked', { id: project.id, type: 'demo', url: project.demoUrl })}>View live project <ArrowUpRight /></a>}
+            {project.githubUrl && <a className="pf-text-link" href={project.githubUrl} target="_blank" rel="noreferrer" onClick={() => track('project_link_clicked', { id: project.id, type: 'github', url: project.githubUrl })}>Source code <Github /></a>}
           </div>
         </div>
       </motion.div>
@@ -242,25 +244,28 @@ export default function PortfolioSite() {
 
   const scrollTo = (id: string) => {
     setMenuOpen(false);
+    track('nav_clicked', { target: id });
     document.getElementById(id)?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth' });
   };
 
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
-    setContactState('sending');
-    try {
-      const response = await fetch('/api/contact', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(Object.fromEntries(new FormData(form).entries())),
-      });
-      if (!response.ok) throw new Error('Message failed');
-      form.reset();
-      setContactState('sent');
-    } catch {
-      setContactState('error');
-    }
+setContactState('sending');
+      try {
+        const response = await fetch('/api/contact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.fromEntries(new FormData(form).entries())),
+        });
+        if (!response.ok) throw new Error('Message failed');
+        form.reset();
+        setContactState('sent');
+        track('contact_form_submitted');
+      } catch {
+        setContactState('error');
+        track('contact_form_error');
+      }
   };
 
   return (
@@ -273,7 +278,7 @@ export default function PortfolioSite() {
           {navigation.map(([label, id]) => <a key={id} className={activeSection === id ? 'is-active' : undefined} href={`#${id}`} aria-current={activeSection === id ? 'location' : undefined} onClick={(event) => { event.preventDefault(); scrollTo(id); }}>{label}</a>)}
         </nav>
         <div className="pf-header-actions">
-          <ThemeButton theme={theme} onToggle={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
+          <ThemeButton theme={theme} onToggle={() => { const next = theme === 'dark' ? 'light' : 'dark'; setTheme(next); track('theme_toggled', { theme: next }); }} />
           <a className="pf-header-cta" href="#contact" onClick={(event) => { event.preventDefault(); scrollTo('contact'); }}>Start a project <ArrowUpRight /></a>
           <button className="pf-menu-button" type="button" onClick={() => setMenuOpen(!menuOpen)} aria-expanded={menuOpen} aria-controls="mobile-navigation" aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}>{menuOpen ? <X /> : <Menu />}</button>
         </div>
@@ -446,7 +451,7 @@ export default function PortfolioSite() {
               <span><MapPin />{profile.location}</span>
             </div>
           </motion.div>
-          <motion.form className="pf-contact-form" onSubmit={sendMessage} aria-busy={contactState === 'sending'} aria-describedby={contactState === 'idle' || contactState === 'sending' ? undefined : 'contact-form-status'} {...revealProps}>
+          <motion.form className="pf-contact-form" data-ph-no-capture onSubmit={sendMessage} aria-busy={contactState === 'sending'} aria-describedby={contactState === 'idle' || contactState === 'sending' ? undefined : 'contact-form-status'} {...revealProps}>
             <div className="pf-form-row">
               <label htmlFor="contact-name">Your name<input id="contact-name" name="name" type="text" autoComplete="name" required placeholder="Your name" /></label>
               <label htmlFor="contact-email">Email address<input id="contact-email" name="email" type="email" autoComplete="email" inputMode="email" required placeholder="you@example.com" /></label>

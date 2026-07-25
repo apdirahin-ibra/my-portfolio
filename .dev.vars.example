@@ -2,3 +2,8 @@ ADMIN_PASSWORD=replace-with-a-long-unique-password
 SESSION_SECRET=replace-with-at-least-32-random-characters
 CONTACT_EMAIL=apdirahiimipraahim@gmail.com
 RESEND_API_KEY=optional-resend-api-key
+
+# PostHog product analytics (public, safe to expose in frontend build)
+# Create a project at https://app.posthog.com (US) or https://eu.posthog.com (EU).
+VITE_POSTHOG_KEY=
+VITE_POSTHOG_HOST=https://us.i.posthog.com
