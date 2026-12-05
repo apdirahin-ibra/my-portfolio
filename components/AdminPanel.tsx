@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronUp,
   CircleUserRound,
-  ExternalLink,
   Eye,
   GraduationCap,
   ImagePlus,
@@ -16,13 +15,16 @@ import {
   LogOut,
   Menu,
   Plus,
+  RefreshCw,
   Save,
   Settings2,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
-import { cloneDefaultContent } from '../data/defaultContent';
+import { cloneDefaultContent, withCurrentProfileDefaults } from '../data/defaultContent';
+import { getHomepageProjects } from '../data/featuredProjects';
+import { AdminApiError, requestAdminJson } from '../adminApi';
 import type { ContactMessage, EducationItem, ExperienceItem, PortfolioContent, Project, Service, SkillGroup, Stat } from '../types';
 
 type Tab = 'overview' | 'profile' | 'projects' | 'experience' | 'education' | 'expertise' | 'inbox';
@@ -145,9 +147,8 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch('/api/admin/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
-      const data = await response.json().catch(() => ({})) as { message?: string };
-      if (!response.ok) throw new Error(data.message || 'Unable to sign in');
+      const data = await requestAdminJson<{ ok?: boolean }>('/api/admin/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+      if (!data.ok) throw new Error('The admin API did not confirm sign-in. Try again.');
       onSuccess();
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : 'Unable to sign in');
@@ -164,11 +165,11 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
         <span className="admin-kicker">Private workspace</span>
         <h1>Welcome back.</h1>
         <p>Sign in to manage portfolio content, images, and enquiries.</p>
-        <label><span>Admin password</span><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoFocus autoComplete="current-password" placeholder="Enter your password" /></label>
-        {error && <p className="admin-error">{error}</p>}
-        <button className="admin-button admin-button-primary" type="submit" disabled={loading}>{loading ? <><LoaderCircle className="spin" /> Signing in…</> : <>Open dashboard <ExternalLink /></>}</button>
+        <label><span>Admin password</span><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoFocus autoComplete="current-password" placeholder="Enter your password" required /></label>
+        {error && <p className="admin-error" role="alert">{error}</p>}
+        <button className="admin-button admin-button-primary" type="submit" disabled={loading}>{loading ? <><LoaderCircle className="spin" /> Signing in…</> : 'Sign in'}</button>
       </form>
-      <p className="login-footnote">Protected with an encrypted, HTTP-only session.</p>
+      <p className="login-footnote">Protected by a signed, HTTP-only session.</p>
     </main>
   );
 }
@@ -185,58 +186,80 @@ export default function AdminPanel() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [messages, setMessages] = useState<ContactMessage[]>([]);
   const [messagesLoaded, setMessagesLoaded] = useState(false);
+  const [inboxError, setInboxError] = useState('');
+  const editRevision = useRef(0);
 
   const loadContent = async () => {
+    setSetupError('');
     try {
-      const response = await fetch('/api/admin/content', { cache: 'no-store' });
-      if (response.status === 401) { setAuthenticated(false); return; }
-      const data = await response.json() as { content?: PortfolioContent; message?: string };
-      if (!response.ok) throw new Error(data.message || 'The content service is not configured yet.');
-      if (data.content) setContent(data.content);
+      const data = await requestAdminJson<{ content: PortfolioContent | null }>('/api/admin/content');
+      if (!Object.hasOwn(data, 'content')) throw new Error('The admin API returned an incomplete response. Try again.');
+      if (data.content) setContent(withCurrentProfileDefaults(data.content));
+      else setContent(cloneDefaultContent());
       setAuthenticated(true);
       setSetupError('');
     } catch (error) {
-      setAuthenticated(true);
-      setSetupError(error instanceof Error ? error.message : 'Unable to reach the content service.');
+      if (error instanceof AdminApiError && error.status === 401) setAuthenticated(false);
+      else setSetupError(error instanceof Error ? error.message : 'Unable to reach the content service.');
     }
   };
 
   useEffect(() => { loadContent(); }, []);
 
-  useEffect(() => {
-    if (activeTab !== 'inbox' || messagesLoaded || !authenticated) return;
-    fetch('/api/admin/messages', { cache: 'no-store' }).then(async (response) => {
-      if (!response.ok) return;
-      const data = await response.json() as { messages?: ContactMessage[] };
-      setMessages(data.messages || []);
+  const loadMessages = async () => {
+    setInboxError('');
+    try {
+      const data = await requestAdminJson<{ messages: ContactMessage[] }>('/api/admin/messages');
+      if (!Array.isArray(data.messages)) throw new Error('The inbox returned an incomplete response.');
+      setMessages(data.messages);
       setMessagesLoaded(true);
-    }).catch(() => undefined);
-  }, [activeTab, authenticated, messagesLoaded]);
+    } catch (error) {
+      setInboxError(error instanceof Error ? error.message : 'Unable to load enquiries.');
+    }
+  };
 
-  const update = (next: PortfolioContent) => { setContent(next); setDirty(true); setSaveState('idle'); };
+  useEffect(() => {
+    if (!authenticated) return;
+    void loadMessages();
+  }, [authenticated]);
+
+  const updateMessage = async (id: string, method: 'PATCH' | 'DELETE') => {
+    setInboxError('');
+    try {
+      const data = await requestAdminJson<{ ok?: boolean }>(`/api/admin/messages?id=${encodeURIComponent(id)}`, { method });
+      if (!data.ok) throw new Error('The inbox did not confirm the update.');
+      setMessages((current) => method === 'DELETE'
+        ? current.filter((item) => item.id !== id)
+        : current.map((item) => item.id === id ? { ...item, status: 'read' } : item));
+    } catch (error) {
+      setInboxError(error instanceof Error ? error.message : 'Unable to update the enquiry.');
+    }
+  };
+
+  const update = (next: PortfolioContent) => { editRevision.current++; setContent(next); setDirty(true); setSaveState('idle'); };
   const updateProfile = (key: keyof PortfolioContent['profile'], value: string) => update({ ...content, profile: { ...content.profile, [key]: value } });
 
   const uploadImage = async (file: File) => {
     const optimizedFile = await compressPortfolioImage(file);
     const data = new FormData();
     data.append('file', optimizedFile);
-    const response = await fetch('/api/admin/upload', { method: 'POST', body: data });
-    const result = await response.json().catch(() => ({})) as { url?: string; message?: string };
-    if (!response.ok || !result.url) throw new Error(result.message || 'Upload failed');
+    const result = await requestAdminJson<{ url?: string }>('/api/admin/upload', { method: 'POST', body: data });
+    if (!result.url) throw new Error('The admin API did not return an image URL.');
     return result.url;
   };
 
   const save = async () => {
+    const revision = editRevision.current;
     setSaving(true);
     setSaveState('idle');
     try {
-      const response = await fetch('/api/admin/content', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }) });
-      const data = await response.json().catch(() => ({})) as { message?: string };
-      if (!response.ok) throw new Error(data.message || 'Could not publish changes');
-      setDirty(false);
-      setSaveState('saved');
+      const data = await requestAdminJson<{ ok?: boolean }>('/api/admin/content', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }) });
+      if (!data.ok) throw new Error('The admin API did not confirm publishing. Your edits are still here.');
+      if (revision === editRevision.current) {
+        setDirty(false);
+        setSaveState('saved');
+      }
       setSetupError('');
-      window.setTimeout(() => setSaveState('idle'), 3000);
     } catch (error) {
       setSaveState('error');
       setSetupError(error instanceof Error ? error.message : 'Could not publish changes');
@@ -244,8 +267,18 @@ export default function AdminPanel() {
   };
 
   const logout = async () => {
-    await fetch('/api/admin/logout', { method: 'POST' }).catch(() => undefined);
-    setAuthenticated(false);
+    try {
+      const data = await requestAdminJson<{ ok?: boolean }>('/api/admin/logout', { method: 'POST' });
+      if (!data.ok) throw new Error('The admin API did not confirm sign-out.');
+      setAuthenticated(false);
+      setMessages([]);
+      setMessagesLoaded(false);
+      setDirty(false);
+      setSaveState('idle');
+      setSetupError('');
+    } catch (error) {
+      setSetupError(error instanceof Error ? error.message : 'Unable to sign out.');
+    }
   };
 
   const move = <T,>(items: T[], index: number, direction: -1 | 1) => {
@@ -258,49 +291,83 @@ export default function AdminPanel() {
 
   const nav = (tab: Tab) => { setActiveTab(tab); setSidebarOpen(false); setOpenId(''); };
 
-  if (authenticated === null) return <main className="admin-loading"><LoaderCircle className="spin" /><span>Opening your workspace…</span></main>;
-  if (!authenticated) return <Login onSuccess={loadContent} />;
+  if (authenticated === null) return setupError ? (
+    <main className="admin-login">
+      <a className="admin-login-brand" href="/"><span>AI</span><strong>Abdirahin.</strong></a>
+      <section className="login-card" aria-labelledby="admin-unavailable">
+        <span className="admin-kicker">Connection needed</span>
+        <h1 id="admin-unavailable">Studio is unavailable.</h1>
+        <p role="alert">{setupError}</p>
+        <button className="admin-button admin-button-primary" type="button" onClick={loadContent}><RefreshCw /> Retry connection</button>
+        <a className="admin-back-link" href="/">Back to portfolio</a>
+      </section>
+    </main>
+  ) : <main className="admin-loading" role="status"><LoaderCircle className="spin" /><span>Opening your workspace…</span></main>;
+  if (!authenticated) return <Login onSuccess={() => { setAuthenticated(null); void loadContent(); }} />;
 
   const pageTitle = tabs.find((tab) => tab.id === activeTab)?.label || 'Dashboard';
   const newId = (prefix: string) => `${prefix}-${crypto.randomUUID()}`;
+  const homepageProjects = getHomepageProjects(content.projects);
+  const profileComplete = Boolean(content.profile.name.trim() && content.profile.role.trim() && content.profile.bio.trim() && content.profile.email.trim());
 
   return (
     <div className="admin-shell">
       <aside className={`admin-sidebar ${sidebarOpen ? 'is-open' : ''}`}>
-        <div className="admin-sidebar-head"><a href="/" className="admin-brand"><span>AI</span><strong>Studio</strong></a><button type="button" onClick={() => setSidebarOpen(false)}><X /></button></div>
-        <nav>
+        <div className="admin-sidebar-head"><a href="/" className="admin-brand"><span>AI</span><strong>Abdirahin <em>Studio</em></strong></a><button type="button" onClick={() => setSidebarOpen(false)} aria-label="Close workspace navigation"><X /></button></div>
+        <nav aria-label="Workspace navigation" id="admin-navigation">
           <span className="sidebar-label">Workspace</span>
-          {tabs.map((tab) => <button type="button" key={tab.id} className={activeTab === tab.id ? 'active' : ''} onClick={() => nav(tab.id)}><tab.icon />{tab.label}{tab.id === 'inbox' && messages.filter((message) => message.status === 'new').length > 0 && <small>{messages.filter((message) => message.status === 'new').length}</small>}</button>)}
+          {tabs.map((tab) => <button type="button" key={tab.id} className={activeTab === tab.id ? 'active' : ''} aria-current={activeTab === tab.id ? 'page' : undefined} onClick={() => nav(tab.id)}><tab.icon aria-hidden="true" />{tab.label}{tab.id === 'inbox' && messages.some((message) => message.status === 'new') && <small>{messages.filter((message) => message.status === 'new').length}</small>}</button>)}
         </nav>
-        <div className="admin-sidebar-foot"><a href="/" target="_blank"><Eye />View live portfolio<ExternalLink /></a><button type="button" onClick={logout}><LogOut />Sign out</button></div>
+        <div className="admin-sidebar-foot"><a href="/" target="_blank" rel="noreferrer"><Eye />Open portfolio</a><button type="button" onClick={logout}><LogOut />Sign out</button></div>
       </aside>
 
       <main className="admin-main">
         <header className="admin-topbar">
-          <button className="admin-mobile-menu" type="button" onClick={() => setSidebarOpen(true)}><Menu /></button>
+          <button className="admin-mobile-menu" type="button" onClick={() => setSidebarOpen(true)} aria-label="Open workspace navigation" aria-controls="admin-navigation" aria-expanded={sidebarOpen}><Menu /></button>
           <div><span>Portfolio manager</span><h1>{pageTitle}</h1></div>
           <div className="admin-topbar-actions">
-            <a className="admin-button admin-button-soft" href="/" target="_blank"><Eye />Preview</a>
+            <a className="admin-button admin-button-soft" href="/" target="_blank" rel="noreferrer"><Eye />Preview</a>
             <button className="admin-button admin-button-primary" type="button" onClick={save} disabled={saving || !dirty}>
               {saving ? <LoaderCircle className="spin" /> : saveState === 'saved' ? <Check /> : <Save />}{saving ? 'Publishing…' : saveState === 'saved' ? 'Published' : 'Publish changes'}
             </button>
           </div>
         </header>
 
-        {setupError && <div className="setup-alert"><strong>Action needed</strong><span>{setupError}</span>{saveState === 'error' && <button type="button" onClick={save}>Try again</button>}</div>}
+        {setupError && <div className="setup-alert" role="alert"><strong>Action needed</strong><span>{setupError}</span>{saveState === 'error' && <button type="button" onClick={save} disabled={saving}>Try again</button>}</div>}
 
         <div className="admin-content">
           {activeTab === 'overview' && (
             <div className="dashboard-grid">
-              <section className="welcome-panel"><span className="admin-kicker">Content control center</span><h2>Your portfolio is ready to evolve.</h2><p>Keep your strongest work, latest roles, and professional story up to date from one place.</p><button type="button" className="admin-button admin-button-light" onClick={() => nav('projects')}>Manage projects <ExternalLink /></button></section>
+              <section className="welcome-panel">
+                <span className="admin-kicker">Portfolio workspace</span>
+                <h2>Manage your <em>portfolio.</em></h2>
+                <p>Update your profile, choose the work visitors see first, and reply to new enquiries.</p>
+                <div className="admin-welcome-actions">
+                  <button type="button" className="admin-button admin-button-light" onClick={() => nav('projects')}><BriefcaseBusiness />Manage projects</button>
+                  <button type="button" className="admin-button admin-button-outline" onClick={() => nav('profile')}><CircleUserRound />Edit profile</button>
+                </div>
+              </section>
               <div className="metric-grid">
                 <button type="button" onClick={() => nav('projects')}><BriefcaseBusiness /><strong>{content.projects.length}</strong><span>Projects</span></button>
                 <button type="button" onClick={() => nav('experience')}><Sparkles /><strong>{content.experience.length}</strong><span>Roles</span></button>
                 <button type="button" onClick={() => nav('education')}><GraduationCap /><strong>{content.education.length}</strong><span>Education</span></button>
-                <button type="button" onClick={() => nav('inbox')}><Inbox /><strong>{messages.length}</strong><span>Enquiries</span></button>
+                <button type="button" onClick={() => nav('inbox')}><Inbox /><strong>{messagesLoaded ? messages.length : '—'}</strong><span>Enquiries</span></button>
               </div>
-              <section className="admin-panel recent-panel"><div className="admin-panel-head"><div><span>Featured work</span><h3>Homepage projects</h3></div><button type="button" onClick={() => nav('projects')}>Edit all</button></div>{content.projects.filter((project) => project.featured).slice(0, 4).map((project) => <div className="dashboard-project" key={project.id}><img src={project.imageUrl} alt="" /><div><strong>{project.title}</strong><span>{project.category} · {project.year}</span></div><Check /></div>)}</section>
-              <section className="admin-panel checklist-panel"><div className="admin-panel-head"><div><span>Quality check</span><h3>Portfolio health</h3></div></div><div><Check /><span><strong>Professional profile</strong><small>Your headline, bio, and contact details are filled in.</small></span></div><div><Check /><span><strong>Selected work</strong><small>{content.projects.filter((project) => project.featured).length} projects currently featured.</small></span></div><div className={content.education.length ? '' : 'pending'}>{content.education.length ? <Check /> : <Plus />}<span><strong>Education history</strong><small>{content.education.length ? 'Education details are visible on your journey.' : 'Add education when you are ready.'}</small></span></div></section>
+              <section className="admin-panel recent-panel">
+                <div className="admin-panel-head"><div><span>Selected work</span><h3>Homepage projects</h3></div><button type="button" onClick={() => nav('projects')}>Edit projects</button></div>
+                {homepageProjects.length === 0 && <p className="admin-panel-note">Add a project to start building your homepage selection.</p>}
+                {homepageProjects.map((project) => <div className="dashboard-project" key={project.id}>
+                  <div className="dashboard-thumbnail">{project.imageUrl && <img src={project.imageUrl} alt="" onError={(event) => { event.currentTarget.hidden = true; }} />}</div>
+                  <div><strong>{project.title}</strong><span>{[project.category, project.year].filter(Boolean).join(' · ')}</span></div>
+                  <span className="dashboard-project-status">{project.featured ? 'Featured' : 'On homepage'}</span>
+                </div>)}
+              </section>
+              <section className="admin-panel checklist-panel">
+                <div className="admin-panel-head"><div><span>Quality check</span><h3>Portfolio health</h3></div></div>
+                <div className={profileComplete ? '' : 'pending'}>{profileComplete ? <Check /> : <Plus />}<span><strong>Professional profile</strong><small>{profileComplete ? 'Your role, bio, and contact details are filled in.' : 'Add your name, role, bio, and contact email.'}</small></span></div>
+                <div className={homepageProjects.length ? '' : 'pending'}>{homepageProjects.length ? <Check /> : <Plus />}<span><strong>Selected work</strong><small>{homepageProjects.length} of 5 homepage project slots filled.</small></span></div>
+                <div className={content.education.length ? '' : 'pending'}>{content.education.length ? <Check /> : <Plus />}<span><strong>Education history</strong><small>{content.education.length ? 'Education details are visible on your journey.' : 'Add education when you are ready.'}</small></span></div>
+              </section>
             </div>
           )}
 
@@ -333,7 +400,21 @@ export default function AdminPanel() {
           )}
 
           {activeTab === 'inbox' && (
-            <section className="admin-panel editor-panel"><div className="editor-heading"><div><span>Contact form</span><h2>Enquiries</h2><p>Messages sent from the portfolio are saved here, even when email delivery is unavailable.</p></div></div>{messages.length === 0 && <div className="empty-state"><Inbox /><h3>Your inbox is clear</h3><p>New portfolio enquiries will appear here.</p></div>}<div className="message-list">{messages.map((message) => <article key={message.id} className={message.status === 'new' ? 'message-card is-new' : 'message-card'}><div className="message-meta"><div><strong>{message.name}</strong><a href={`mailto:${message.email}`}>{message.email}</a></div><span>{new Date(message.createdAt).toLocaleString()}</span></div><span className="message-type">{message.projectType || 'General enquiry'}</span><p>{message.message}</p><div className="message-actions"><a className="admin-button admin-button-soft" href={`mailto:${message.email}`}>Reply by email</a>{message.status === 'new' && <button className="admin-button admin-button-soft" type="button" onClick={async () => { await fetch(`/api/admin/messages?id=${encodeURIComponent(message.id)}`, { method: 'PATCH' }); setMessages(messages.map((item) => item.id === message.id ? { ...item, status: 'read' } : item)); }}>Mark as read</button>}<button className="admin-button admin-button-danger" type="button" onClick={async () => { await fetch(`/api/admin/messages?id=${encodeURIComponent(message.id)}`, { method: 'DELETE' }); setMessages(messages.filter((item) => item.id !== message.id)); }}><Trash2 />Delete</button></div></article>)}</div></section>
+            <section className="admin-panel editor-panel">
+              <div className="editor-heading"><div><span>Contact form</span><h2>Enquiries</h2><p>Messages are saved here even when email delivery is unavailable.</p></div><button type="button" className="admin-button admin-button-soft" onClick={loadMessages}><RefreshCw />Refresh inbox</button></div>
+              {inboxError && <p className="admin-error" role="alert">{inboxError}</p>}
+              {!messagesLoaded && !inboxError && <p className="admin-panel-note" role="status">Loading enquiries…</p>}
+              {messagesLoaded && messages.length === 0 && !inboxError && <div className="empty-state"><Inbox /><h3>Your inbox is clear</h3><p>New portfolio enquiries will appear here.</p></div>}
+              <div className="message-list">{messages.map((message) => <article key={message.id} className={message.status === 'new' ? 'message-card is-new' : 'message-card'}>
+                <div className="message-meta"><div><strong>{message.name}</strong><a href={`mailto:${message.email}`}>{message.email}</a></div><span>{new Date(message.createdAt).toLocaleString()}</span></div>
+                <span className="message-type">{message.projectType || 'General enquiry'}</span><p>{message.message}</p>
+                <div className="message-actions">
+                  <a className="admin-button admin-button-soft" href={`mailto:${message.email}`}>Reply by email</a>
+                  {message.status === 'new' && <button className="admin-button admin-button-soft" type="button" onClick={() => updateMessage(message.id, 'PATCH')}>Mark as read</button>}
+                  <button className="admin-button admin-button-danger" type="button" onClick={() => { if (window.confirm('Delete this enquiry permanently?')) void updateMessage(message.id, 'DELETE'); }}><Trash2 />Delete</button>
+                </div>
+              </article>)}</div>
+            </section>
           )}
         </div>
       </main>

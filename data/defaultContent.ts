@@ -6,10 +6,10 @@ export const DEFAULT_CONTENT: PortfolioContent = {
     shortName: 'Abdirahin',
     eyebrow: 'Web Development · AI Engineering · IT Systems',
     headline: 'Digital products that think.',
-    role: 'Full-stack developer and machine learning engineer',
+    role: 'Software Developer',
     intro: 'I design and build fast web experiences, useful AI systems, and dependable technical infrastructure for teams ready to grow.',
     bio: 'Based in Mogadishu, I work across product design, full-stack engineering, machine learning, and IT operations. That range lets me move from an early idea to a polished, production-ready solution without losing sight of the people using it.',
-    portrait: '/images/myimage.jpeg',
+    portrait: '/images/myimg-midnight-aqua.png',
     availability: 'Available for select projects',
     email: 'apdirahiimipraahim@gmail.com',
     phone: '+252 61 770 5363',
@@ -142,3 +142,21 @@ export const DEFAULT_CONTENT: PortfolioContent = {
 };
 
 export const cloneDefaultContent = (): PortfolioContent => JSON.parse(JSON.stringify(DEFAULT_CONTENT));
+
+// Refresh the previous bundled profile without replacing custom admin content.
+export function withCurrentProfileDefaults(content: PortfolioContent): PortfolioContent {
+  const { profile } = content;
+  const role = profile.role?.trim() || '';
+  const portrait = profile.portrait?.trim() || '';
+  const legacyRole = /^full[\s-]+stack developer(?: and machine learning engineer)?$/i.test(role);
+  const legacyPortrait = /(?:^|\/)images\/(?:myimage\.jpeg|myimg\.png)(?:[?#].*)?$/i.test(portrait);
+
+  return {
+    ...content,
+    profile: {
+      ...profile,
+      role: legacyRole || !role ? DEFAULT_CONTENT.profile.role : profile.role,
+      portrait: legacyPortrait || !portrait ? DEFAULT_CONTENT.profile.portrait : profile.portrait,
+    },
+  };
+}

@@ -29,6 +29,15 @@ Redeploy after adding or changing bindings and secrets. Do not commit real secre
 
 The first publish seeds the database with the portfolio’s current content. Public visitors then receive the latest saved content without a new code deployment.
 
+## Local development
+
+Vite serves the interface and forwards API calls to Cloudflare Pages Functions on port 3001. To edit content locally:
+
+1. Copy `.dev.vars.example` to `.dev.vars` and set a local-only `ADMIN_PASSWORD` and `SESSION_SECRET`.
+2. Run `npm run build` once to create the static output.
+3. Run `npm run dev:api` in one terminal and `npm run dev` in another.
+4. Open `/admin` on the Vite URL and sign in with the local password. Wrangler uses a local D1 database for this workflow; local publishes do not update the live portfolio.
+
 ## Media
 
 Uploaded JPG, PNG, WebP, and GIF files are stored in the same D1 database as the portfolio content. JPG, PNG, and WebP files are automatically resized and compressed in the browser before upload. Each stored image is limited to 1.5 MB so it remains within D1's free-tier row limit. Existing repository images continue to work normally.
