@@ -1,10 +1,56 @@
 import type { PortfolioContent } from '../types';
 
+const LEGACY_SERVICES: PortfolioContent['services'] = [
+  { id: 'service-web', number: '01', title: 'Digital products', description: 'High-performing websites and web applications shaped around real business goals.' },
+  { id: 'service-ai', number: '02', title: 'Applied AI', description: 'Machine learning systems that classify, predict, recommend, and automate useful work.' },
+  { id: 'service-it', number: '03', title: 'Technical systems', description: 'Secure, maintainable infrastructure and practical IT support that keep teams moving.' },
+];
+
+const SERVICES: PortfolioContent['services'] = [
+  { id: 'service-business', number: '01', title: 'Business Software', description: 'Custom tools that automate repetitive work and simplify day-to-day operations.' },
+  { id: 'service-mobile', number: '02', title: 'Mobile Apps', description: 'Mobile apps designed around what your users need to do on the go.' },
+  { id: 'service-websites', number: '03', title: 'Custom Websites', description: 'Fast, responsive sites that present your business clearly and make it easy to get in touch.' },
+  { id: 'service-platforms', number: '04', title: 'Web Platforms', description: 'Portals, dashboards, and online platforms with accounts, data, and workflows.' },
+];
+
+const LEGACY_SKILL_GROUPS: PortfolioContent['skillGroups'] = [
+  { id: 'skill-web', title: 'Product engineering', description: 'Modern interfaces and dependable backends.', skills: ['React', 'TypeScript', 'JavaScript', 'Node.js', 'Next.js', 'PHP', 'WordPress', 'PostgreSQL'] },
+  { id: 'skill-ai', title: 'AI & data', description: 'Models that solve concrete problems.', skills: ['Python', 'TensorFlow', 'PyTorch', 'Scikit-learn', 'NLP', 'Computer Vision', 'Pandas', 'Generative AI'] },
+  { id: 'skill-it', title: 'Systems & delivery', description: 'The foundations behind reliable products.', skills: ['Linux', 'Networking', 'Cloud services', 'Cybersecurity', 'System administration', 'Databases', 'Git', 'Technical support'] },
+];
+
+const SKILL_GROUPS: PortfolioContent['skillGroups'] = [
+  {
+    id: 'skill-web',
+    title: 'Web Development',
+    description: 'Responsive websites, dashboards, and web application interfaces.',
+    skills: ['React', 'Next.js', 'TypeScript', 'JavaScript', 'HTML & CSS', 'Vite', 'WordPress', 'Elementor'],
+  },
+  {
+    id: 'skill-backend',
+    title: 'Backend & Databases',
+    description: 'APIs, databases, and server-side logic for business software and web platforms.',
+    skills: ['Node.js', 'PHP', 'REST APIs', 'PostgreSQL', 'Cloudflare D1', 'Pages Functions'],
+  },
+  {
+    id: 'skill-ai',
+    title: 'AI & Machine Learning',
+    description: 'Tools for classification, prediction, language processing, and applied automation.',
+    skills: ['Python', 'Pandas', 'scikit-learn', 'TensorFlow', 'PyTorch', 'Natural Language Processing', 'Computer Vision', 'Generative AI'],
+  },
+  {
+    id: 'skill-it',
+    title: 'Cloud & IT Systems',
+    description: 'Hosting, deployment, and the infrastructure that keeps software running.',
+    skills: ['Cloudflare Pages', 'Git & GitHub', 'Linux', 'Networking', 'System Administration', 'Cybersecurity', 'Technical Support'],
+  },
+];
+
 export const DEFAULT_CONTENT: PortfolioContent = {
   profile: {
     name: 'Abdirahin Ibrahim Mowliid',
     shortName: 'Abdirahin',
-    eyebrow: 'Web Development · AI Engineering · IT Systems',
+    eyebrow: SERVICES.map((service) => service.title).join(' · '),
     headline: 'Digital products that think.',
     role: 'Software Developer',
     intro: 'I design and build fast web experiences, useful AI systems, and dependable technical infrastructure for teams ready to grow.',
@@ -25,16 +71,8 @@ export const DEFAULT_CONTENT: PortfolioContent = {
     { value: '20+', label: 'Clients supported' },
     { value: '100%', label: 'Focus on quality' },
   ],
-  services: [
-    { id: 'service-web', number: '01', title: 'Digital products', description: 'High-performing websites and web applications shaped around real business goals.' },
-    { id: 'service-ai', number: '02', title: 'Applied AI', description: 'Machine learning systems that classify, predict, recommend, and automate useful work.' },
-    { id: 'service-it', number: '03', title: 'Technical systems', description: 'Secure, maintainable infrastructure and practical IT support that keep teams moving.' },
-  ],
-  skillGroups: [
-    { id: 'skill-web', title: 'Product engineering', description: 'Modern interfaces and dependable backends.', skills: ['React', 'TypeScript', 'JavaScript', 'Node.js', 'Next.js', 'PHP', 'WordPress', 'PostgreSQL'] },
-    { id: 'skill-ai', title: 'AI & data', description: 'Models that solve concrete problems.', skills: ['Python', 'TensorFlow', 'PyTorch', 'Scikit-learn', 'NLP', 'Computer Vision', 'Pandas', 'Generative AI'] },
-    { id: 'skill-it', title: 'Systems & delivery', description: 'The foundations behind reliable products.', skills: ['Linux', 'Networking', 'Cloud services', 'Cybersecurity', 'System administration', 'Databases', 'Git', 'Technical support'] },
-  ],
+  services: SERVICES,
+  skillGroups: SKILL_GROUPS,
   projects: [
     {
       id: 'news-classification',
@@ -143,18 +181,38 @@ export const DEFAULT_CONTENT: PortfolioContent = {
 
 export const cloneDefaultContent = (): PortfolioContent => JSON.parse(JSON.stringify(DEFAULT_CONTENT));
 
-// Refresh the previous bundled profile without replacing custom admin content.
-export function withCurrentProfileDefaults(content: PortfolioContent): PortfolioContent {
+// Refresh previous bundled defaults without replacing custom admin content.
+export function withCurrentContentDefaults(content: PortfolioContent): PortfolioContent {
   const { profile } = content;
   const role = profile.role?.trim() || '';
   const portrait = profile.portrait?.trim() || '';
+  const specialties = profile.eyebrow?.split('·').map((item) => item.trim().toLowerCase()).join('·');
+  const legacySpecialties = specialties === 'web development·ai engineering·it systems'
+    || specialties === 'software development·applied ai·it infrastructure'
+    || specialties === 'software development·mobile apps·websites·web applications';
   const legacyRole = /^full[\s-]+stack developer(?: and machine learning engineer)?$/i.test(role);
   const legacyPortrait = /(?:^|\/)images\/(?:myimage\.jpeg|myimg\.png)(?:[?#].*)?$/i.test(portrait);
+  const legacyServices = content.services?.length === LEGACY_SERVICES.length
+    && content.services.every((service, index) => {
+      const original = LEGACY_SERVICES[index];
+      return service.id === original.id && service.number === original.number
+        && service.title === original.title && service.description === original.description;
+    });
+  const legacySkills = content.skillGroups?.length === LEGACY_SKILL_GROUPS.length
+    && content.skillGroups.every((group, index) => {
+      const original = LEGACY_SKILL_GROUPS[index];
+      return group.id === original.id && group.title === original.title
+        && group.description === original.description && group.skills?.length === original.skills.length
+        && group.skills.every((skill, skillIndex) => skill === original.skills[skillIndex]);
+    });
 
   return {
     ...content,
+    services: legacyServices ? SERVICES.map((service) => ({ ...service })) : content.services,
+    skillGroups: legacySkills ? SKILL_GROUPS.map((group) => ({ ...group, skills: [...group.skills] })) : content.skillGroups,
     profile: {
       ...profile,
+      eyebrow: legacySpecialties ? DEFAULT_CONTENT.profile.eyebrow : profile.eyebrow,
       role: legacyRole || !role ? DEFAULT_CONTENT.profile.role : profile.role,
       portrait: legacyPortrait || !portrait ? DEFAULT_CONTENT.profile.portrait : profile.portrait,
     },

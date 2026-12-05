@@ -22,7 +22,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { cloneDefaultContent, withCurrentProfileDefaults } from '../data/defaultContent';
+import { cloneDefaultContent, withCurrentContentDefaults } from '../data/defaultContent';
 import { getHomepageProjects } from '../data/featuredProjects';
 import { AdminApiError, requestAdminJson } from '../adminApi';
 import type { ContactMessage, EducationItem, ExperienceItem, PortfolioContent, Project, Service, SkillGroup, Stat } from '../types';
@@ -194,7 +194,7 @@ export default function AdminPanel() {
     try {
       const data = await requestAdminJson<{ content: PortfolioContent | null }>('/api/admin/content');
       if (!Object.hasOwn(data, 'content')) throw new Error('The admin API returned an incomplete response. Try again.');
-      if (data.content) setContent(withCurrentProfileDefaults(data.content));
+      if (data.content) setContent(withCurrentContentDefaults(data.content));
       else setContent(cloneDefaultContent());
       setAuthenticated(true);
       setSetupError('');

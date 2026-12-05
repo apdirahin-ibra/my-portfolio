@@ -16,21 +16,34 @@ import {
   MapPin,
   Menu,
   MessageCircle,
+  MessageSquare,
   Moon,
   Network,
   Phone,
   Play,
   Plus,
+  PanelTop,
   Server,
+  Smartphone,
   Sun,
   X,
 } from 'lucide-react';
-import { DEFAULT_CONTENT, withCurrentProfileDefaults } from '../data/defaultContent';
+import { DEFAULT_CONTENT, withCurrentContentDefaults } from '../data/defaultContent';
 import { getHomepageProjects } from '../data/featuredProjects';
+import ServiceIllustration from './ServiceIllustration';
+import TechnicalToolkit from './TechnicalToolkit';
 import type { PortfolioContent, Project } from '../types';
 import { track } from '../posthog';
 
 type Theme = 'dark' | 'light';
+
+const serviceIconsById = new Map([
+  ['service-business', BriefcaseBusiness],
+  ['service-mobile', Smartphone],
+  ['service-websites', PanelTop],
+  ['service-platforms', Layers3],
+]);
+const capabilityIcons = [Code2, BrainCircuit, Network];
 
 const navigation = [
   ['Services', 'services'],
@@ -187,6 +200,7 @@ export default function PortfolioSite() {
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [showAllProjects, setShowAllProjects] = useState(false);
   const [contactState, setContactState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [projectType, setProjectType] = useState('');
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeProject = useCallback(() => setSelectedProject(null), []);
 
@@ -216,7 +230,7 @@ export default function PortfolioSite() {
       .then(async (response) => {
         if (!response.ok) return;
         const data = await response.json() as { content?: PortfolioContent };
-        if (data.content) setContent(withCurrentProfileDefaults(data.content));
+        if (data.content) setContent(withCurrentContentDefaults(data.content));
       })
       .catch(() => undefined);
     return () => controller.abort();
@@ -225,10 +239,13 @@ export default function PortfolioSite() {
   const featuredProjects = useMemo(() => getHomepageProjects(content.projects), [content.projects]);
   const visibleProjects = showAllProjects ? content.projects : featuredProjects;
   const { profile } = content;
+  const projectTypes = Array.from(new Set([
+    ...content.services.map((service) => service.title.trim()).filter(Boolean),
+    'AI or machine learning', 'IT consultancy', 'Something else',
+  ]));
   const defaultPortrait = DEFAULT_CONTENT.profile.portrait;
   const portrait = profile.portrait || defaultPortrait;
   const specialties = profile.eyebrow.split('·').map((item) => item.trim()).filter(Boolean);
-  const serviceIcons = [Code2, BrainCircuit, Network];
   const visibleNavigation = navigation.filter(([, id]) =>
     (id !== 'services' || content.services.length > 0) && (id !== 'expertise' || content.skillGroups.length > 0)
   );
@@ -250,6 +267,7 @@ export default function PortfolioSite() {
       });
       if (!response.ok) throw new Error('Message failed');
       form.reset();
+      setProjectType('');
       setContactState('sent');
       track('contact_form_submitted');
     } catch {
@@ -307,19 +325,27 @@ export default function PortfolioSite() {
           </div>
         </section>
 
-        {specialties.length > 0 && <div className="pf-ribbon"><ul className="pf-wrap">{specialties.map((item, index) => <li key={`${item}-${index}`}><Asterisk aria-hidden="true" />{item}</li>)}</ul></div>}
+        {specialties.length > 0 && <div className="pf-ribbon" id="specialties"><ul className="pf-wrap">{specialties.map((item, index) => <li key={`${item}-${index}`}><Asterisk aria-hidden="true" />{item}</li>)}</ul></div>}
 
         {content.services.length > 0 && (
           <section className="pf-section pf-wrap" id="services">
-            <SectionLabel>Services</SectionLabel>
-            <h2>What I <em>can build for you.</em></h2>
+            <div className="pf-services-head">
+              <div><SectionLabel>Services</SectionLabel><h2>What I <em>can build for you.</em></h2></div>
+              <p>From an internal tool to a public-facing product, I build around the people who use it.</p>
+            </div>
             <div className="pf-service-grid">
               {content.services.map((service, index) => {
-                const Icon = serviceIcons[index % serviceIcons.length];
+                const Icon = serviceIconsById.get(service.id) || capabilityIcons[index % capabilityIcons.length];
                 return <article className="pf-service" id={`service-${index + 1}`} key={service.id}>
-                  <span className="pf-icon"><Icon aria-hidden="true" /></span>
-                  <h3>{service.title}</h3><p>{service.description}</p>
-                  <a className="pf-text-link" href="#contact" onClick={() => navigate('contact')} aria-label={`Discuss ${service.title}`}>Discuss this service</a>
+                  <div className="pf-service-body">
+                    <span className="pf-service-icon"><Icon aria-hidden="true" /></span>
+                    <h3>{service.title}</h3>
+                    <p>{service.description}</p>
+                    <a className="pf-service-link" href="#contact" onClick={() => { setProjectType(service.title.trim()); navigate('contact'); }} aria-label={`Discuss this service: ${service.title}`}>
+                      <MessageSquare aria-hidden="true" /> Discuss this service
+                    </a>
+                  </div>
+                  <ServiceIllustration serviceId={service.id} />
                 </article>;
               })}
             </div>
@@ -345,20 +371,7 @@ export default function PortfolioSite() {
           </div>
         </section>
 
-        {content.skillGroups.length > 0 && (
-          <section className="pf-wrap pf-section" id="expertise">
-            <div className="pf-center"><SectionLabel>Technical toolkit</SectionLabel><h2>Tools for <em>real work.</em></h2></div>
-            <div className="pf-toolkit">
-              {content.skillGroups.map((group, index) => {
-                const Icon = serviceIcons[index % serviceIcons.length];
-                return <details key={group.id} className="pf-skill" open={index === 0 ? true : undefined}>
-                  <summary><span className="pf-icon"><Icon aria-hidden="true" /></span>{group.title}<Plus className="pf-plus" aria-hidden="true" /></summary>
-                  <div><p>{group.description}</p><ul className="pf-tags">{group.skills.map((skill) => <li key={skill}>{skill}</li>)}</ul></div>
-                </details>;
-              })}
-            </div>
-          </section>
-        )}
+        <TechnicalToolkit groups={content.skillGroups} />
 
         <section className="pf-section pf-tinted" id="work">
           <div className="pf-wrap">
@@ -419,7 +432,10 @@ export default function PortfolioSite() {
                 <label>Your name <input name="name" autoComplete="name" required placeholder="Your name" /></label>
                 <label>Email address <input name="email" type="email" autoComplete="email" required placeholder="you@example.com" /></label>
               </div>
-              <label>Project type <select name="projectType" defaultValue=""><option value="" disabled>Select a project type</option><option>Website or web application</option><option>AI or machine learning</option><option>IT consultancy</option><option>Something else</option></select></label>
+              <label>Project type <select name="projectType" value={projectType} onChange={(event) => setProjectType(event.target.value)}>
+                <option value="" disabled>Select a project type</option>
+                {projectTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+              </select></label>
               <label>Tell me about your project <textarea name="message" required rows={5} placeholder="A few details about your idea, goals, and timeline…" /></label>
               <button className="pf-button pf-button-primary" type="submit" disabled={contactState === 'sending'}>{contactState === 'sending' ? 'Sending…' : 'Send message'}</button>
               <div className="pf-form-status" aria-live="polite">
